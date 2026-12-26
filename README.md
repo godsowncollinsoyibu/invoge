@@ -10,4 +10,4 @@ A mobile-friendly invoice generator for small businesses.
 - Data saved in the browser (localStorage)
 
 ## Built with
-React 18, JavaScript and CSS. No build step.
+React 18, JavaScript and CSS.
