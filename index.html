@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoge: Invoice Generator</title>
+<link href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@700&family=Karla:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#fbf8f0;--ink:#1c1c1c;--green:#1b5e4a;--on:#fff;--red:#b83227;--rule:#cfc8b4}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141815;--ink:#f1eee4;--green:#7fcdb2;--on:#0d211a;--red:#ff8d82;--rule:#3b453e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Karla,system-ui,sans-serif;overflow-wrap:anywhere}
+main{max-width:700px;margin:auto;padding:16px 16px 48px}
+h1,h2,h3{font-family:'Zilla Slab',Georgia,serif;color:var(--green);margin:24px 0 8px}
+h1{margin:0;font-size:2.2rem}
+label{display:block;font-weight:700;font-size:.9rem;min-width:0}
+input,button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--green);border-radius:4px;padding:9px;width:100%;min-width:0}
+input[type=checkbox]{width:auto;margin-right:8px}
+button{cursor:pointer;font-weight:700}
+.primary{background:var(--green);color:var(--on)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:8px 0;align-items:end}
+.sheet{border:1px solid var(--rule);border-top:8px solid var(--green);padding:16px;margin-top:12px;position:relative}
+table{width:100%;border-collapse:collapse;margin:12px 0}
+th,td{border-bottom:1px solid var(--rule);padding:6px 4px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+.stamp{position:absolute;right:16px;top:16px;color:var(--red);border:4px double var(--red);padding:2px 14px;font:700 1.8rem 'Zilla Slab',serif;transform:rotate(-12deg)}
+@media print{.no-print{display:none!important}:root{--bg:#fff;--ink:#000;--green:#1b5e4a;--red:#b83227;--rule:#bbb}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect } = React;
+const money = n => "₦" + n.toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const today = () => new Date().toLocaleDateString("sv-SE");
+const item = () => ({ name: "", qty: 1, price: "" });
+const blank = () => ({ customer: "", date: today(), items: [item()], discount: "", vat: false, rate: 7.5, paid: false });
+
+function totals(inv) {
+  const subtotal = inv.items.reduce((s, i) => s + Number(i.qty) * Number(i.price), 0);
+  const discount = Math.min(Number(inv.discount) || 0, subtotal);
+  const tax = inv.vat ? (subtotal - discount) * Number(inv.rate) / 100 : 0;
+  return { subtotal, discount, tax, total: subtotal - discount + tax };
+}
+
+function useSaved(key, start) {
+  const [value, setValue] = useState(() => { try { return JSON.parse(localStorage.getItem(key)) ?? start; } catch { return start; } });
+  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} }, [key, value]);
+  return [value, setValue];
+}
+
+function App() {
+  const [shop, setShop] = useSaved("invoge-shop", { name: "", phone: "", account: "" });
+  const [invoices, setInvoices] = useSaved("invoge-invoices", []);
+  const [form, setForm] = useState(blank);
+  const [openId, setOpenId] = useState(null);
+
+  const invoice = invoices.find(i => i.id === openId);
+  const owed = invoices.filter(i => !i.paid).reduce((s, i) => s + totals(i).total, 0);
+  const received = invoices.filter(i => i.paid).reduce((s, i) => s + totals(i).total, 0);
+  const setItem = (n, key, value) => setForm({ ...form, items: form.items.map((it, i) => i === n ? { ...it, [key]: value } : it) });
+
+  function save(e) {
+    e.preventDefault();
+    const number = form.number || Math.max(0, ...invoices.map(i => i.number)) + 1;
+    const saved = { ...form, number, id: form.id || Date.now() };
+    setInvoices(form.id ? invoices.map(i => i.id === form.id ? saved : i) : [saved, ...invoices]);
+    setOpenId(saved.id);
+    setForm(blank());
+  }
+
+  const code = n => "INV-" + String(n).padStart(4, "0");
+  const whatsapp = inv => "https://wa.me/?text=" + encodeURIComponent(
+    `Hello ${inv.customer}, here is ${code(inv.number)} from ${shop.name}.\n` +
+    inv.items.map(i => `${i.name} x${i.qty}: ${money(i.qty * i.price)}`).join("\n") +
+    `\nTotal: ${money(totals(inv).total)}` + (inv.paid ? "\nPAID. Thank you!" : shop.account ? `\nPay to: ${shop.account}` : ""));
+
+  return (
+    <main>
+      <div className="no-print">
+        <h1>Invoge</h1>
+        <p>Outstanding: <b>{money(owed)}</b><br />Received: <b>{money(received)}</b></p>
+
+        <h2>Your business</h2>
+        <div className="cols">
+          {[["name", "Business name"], ["phone", "Phone"], ["account", "Payment details"]].map(([key, text]) =>
+            <label key={key}>{text}<input value={shop[key]} onChange={e => setShop({ ...shop, [key]: e.target.value })} /></label>)}
+        </div>
+
+        <h2>{form.id ? "Edit " + code(form.number) : "New invoice"}</h2>
+        <form onSubmit={save}>
+          <div className="cols">
+            <label>Customer<input value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })} required /></label>
+            <label>Date<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} required /></label>
+          </div>
+          {form.items.map((it, n) => (
+            <div className="cols" key={n}>
+              <label>Item<input value={it.name} onChange={e => setItem(n, "name", e.target.value)} required /></label>
+              <label>Quantity<input type="number" min="1" value={it.qty} onChange={e => setItem(n, "qty", e.target.value)} required /></label>
+              <label>Unit price (₦)<input type="number" min="0" step="0.01" value={it.price} onChange={e => setItem(n, "price", e.target.value)} required /></label>
+              {form.items.length > 1 && <button type="button" onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== n) })}>Remove item</button>}
+            </div>
+          ))}
+          <button type="button" onClick={() => setForm({ ...form, items: [...form.items, item()] })}>+ Add another item</button>
+          <div className="cols">
+            <label>Discount (₦)<input type="number" min="0" step="0.01" value={form.discount} onChange={e => setForm({ ...form, discount: e.target.value })} /></label>
+            <label><input type="checkbox" checked={form.vat} onChange={e => setForm({ ...form, vat: e.target.checked })} />Add VAT (%)<input type="number" min="0" step="0.1" value={form.rate} onChange={e => setForm({ ...form, rate: e.target.value })} /></label>
+          </div>
+          <button className="primary">Save invoice: {money(totals(form).total)}</button>
+          {form.id && <button type="button" onClick={() => setForm(blank())}>Cancel editing</button>}
+        </form>
+      </div>
+
+      {invoice && (() => {
+        const t = totals(invoice);
+        return (
+          <>
+            <section className="sheet">
+              {invoice.paid && <span className="stamp">PAID</span>}
+              <h2>{shop.name || "Your business"}</h2>
+              <p>{shop.phone}<br />{code(invoice.number)}, {invoice.date}<br />Bill to: <b>{invoice.customer}</b></p>
+              <table>
+                <thead><tr><th>Item</th><th>Qty</th><th>Amount</th></tr></thead>
+                <tbody>{invoice.items.map((i, n) => <tr key={n}><td>{i.name}</td><td>{i.qty}</td><td>{money(i.qty * i.price)}</td></tr>)}</tbody>
+              </table>
+              <p style={{ textAlign: "right" }}>Subtotal: {money(t.subtotal)}<br />Discount: {money(t.discount)}<br />VAT: {money(t.tax)}<br /><b>Total: {money(t.total)}</b></p>
+              {!invoice.paid && shop.account && <p>Pay to: {shop.account}</p>}
+              <p>Thank you for your patronage.</p>
+            </section>
+            <div className="cols no-print">
+              <button className="primary" onClick={() => print()}>Print / Save PDF</button>
+              <button onClick={() => window.open(whatsapp(invoice), "_blank", "noopener")}>Send on WhatsApp</button>
+              <button onClick={() => setInvoices(invoices.map(i => i.id === openId ? { ...i, paid: !i.paid } : i))}>Mark {invoice.paid ? "unpaid" : "paid"}</button>
+              <button onClick={() => { setForm(invoice); setOpenId(null); window.scrollTo(0, 0); }}>Edit</button>
+              <button onClick={() => { if (confirm(`Delete ${code(invoice.number)}?`)) setInvoices(invoices.filter(i => i.id !== openId)); }}>Delete</button>
+            </div>
+          </>
+        );
+      })()}
+
+      <div className="no-print">
+        <h2>Saved invoices</h2>
+        {invoices.length === 0 && <p>No invoices yet. Fill in the form above to create one.</p>}
+        {invoices.map(i => (
+          <p key={i.id}><button onClick={() => setOpenId(i.id)}>{code(i.number)}: {i.customer}, {money(totals(i).total)} ({i.paid ? "Paid" : "Unpaid"})</button></p>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
